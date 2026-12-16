@@ -47,3 +47,29 @@ services:
       - /mnt/config:/config
       - /mnt/storage:/storage
 ```
+
+### Optional WireGuard VPN
+
+Mount a WireGuard config as the `wg0.conf` secret and all outgoing traffic goes through the tunnel, with an IPv4/IPv6 kill switch. Without the secret the container starts as usual.
+
+- The host needs the `wireguard` kernel module (Linux 5.6+) and the container needs `NET_ADMIN`.
+- The config needs an IPv4 `Endpoint` (no hostname), an IPv4 `DNS` (or set `VPN_DNS`) and `AllowedIPs = 0.0.0.0/0`. IPv6 entries are dropped.
+- `PreUp`/`PostUp`/`PreDown`/`PostDown` hooks are refused.
+- Replies from port 32400 to directly connected subnets (reverse proxy, Swarm ingress) bypass the tunnel. Set `VPN_BYPASS_SUBNETS="10.0.1.0/24 ..."` to restrict them, or to an empty string to disable them.
+- Set `VPN_REQUIRED=1` to refuse to start without the secret.
+
+```yml
+services:
+  plex:
+    image: ghcr.io/skjnldsv/docker-plex:nightly
+    cap_add:
+      - NET_ADMIN
+    environment:
+      - VPN_REQUIRED=1
+    secrets:
+      - wg0.conf
+
+secrets:
+  wg0.conf:
+    file: ./wg0.conf
+```
