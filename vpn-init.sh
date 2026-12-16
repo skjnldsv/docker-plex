@@ -139,8 +139,13 @@ iptables -A PLEX_VPN \
     -m mark --mark "$MARK" \
     -j ACCEPT
 
-# Allow replies to incoming Plex connections
-for SUBNET in ${VPN_BYPASS_SUBNETS:-}; do
+# Allow replies to incoming Plex connections (reverse proxy, ingress).
+# Defaults to every directly connected subnet, as Swarm overlay subnets
+# are assigned by Docker and can change when the network is recreated.
+BYPASS_SUBNETS="${VPN_BYPASS_SUBNETS-$(ip -4 route show scope link |
+    awk '$2 == "dev" { print $1 }')}"
+
+for SUBNET in $BYPASS_SUBNETS; do
     ip -4 route show exact "$SUBNET" |
         grep -q 'scope link' \
         || die "Subnet $SUBNET is not directly connected"
