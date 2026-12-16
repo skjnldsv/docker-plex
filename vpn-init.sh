@@ -46,7 +46,7 @@ DNS="${VPN_DNS:-$(get_value DNS | tr ', ' '\n' |
     || die "An IPv4 endpoint is required"
 
 [[ "$DNS" =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] \
-    || die "An IPv4 DNS server is required"
+    || die "An IPv4 DNS server is required: set DNS in the config or VPN_DNS"
 
 VPN_IP="${ENDPOINT%:*}"
 VPN_PORT="${ENDPOINT##*:}"
