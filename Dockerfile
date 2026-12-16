@@ -103,3 +103,15 @@ COPY --from=amd $OUTPUT/usr/lib/libva*.so* /usr/lib/plexmediaserver/lib/
 COPY --from=amd $OUTPUT/usr/lib/libxml2*.so* /usr/lib/plexmediaserver/lib/
 COPY --from=amd $OUTPUT/usr/lib/libz*.so.* /usr/lib/plexmediaserver/lib/
 COPY --from=amd $OUTPUT/usr/lib/libzstd*.so* /usr/lib/plexmediaserver/lib/
+
+# Optional WireGuard VPN support
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+    wireguard-tools \
+    iproute2 \
+    iptables \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --chmod=755 vpn-init.sh /usr/local/bin/vpn-init
+
+ENTRYPOINT ["/usr/local/bin/vpn-init"]
