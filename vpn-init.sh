@@ -83,7 +83,7 @@ fi
 
 # Prepare a temporary configuration without modifying the secret
 umask 077
-WORKDIR="$(mktemp -d)"
+WORKDIR="$(mktemp -d -p /tmp)"
 trap 'rm -rf "$WORKDIR"' EXIT
 
 awk '
