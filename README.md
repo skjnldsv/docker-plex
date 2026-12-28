@@ -10,6 +10,8 @@ Also make sure you pass your amd device like so:
       - /dev/dri:/dev/dri
 ```
 
+The bundled AMD driver needs kernel 6.11.2 or later on the host. On older kernels, the image falls back to the driver that Plex ships.
+
 ### Full example
 ```yml
 version: "3.7"
