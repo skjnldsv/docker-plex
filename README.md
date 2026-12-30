@@ -12,6 +12,57 @@ Also make sure you pass your amd device like so:
 
 The bundled AMD driver needs kernel 6.11.2 or later on the host. On older kernels, the image falls back to the driver that Plex ships.
 
+### HDR films
+
+When a player cannot show HDR, Plex converts the film to normal colors (SDR). Plex does this on the CPU, which is slow in 4K. On AMD cards, this image lets the GPU do it.
+
+At every container start, a short check sends test colors through the card. If one of them comes out wrong, Plex converts the colors on the CPU as before. The container log shows the result in the lines that start with `[plex-amd]`.
+
+Two optional variables control this:
+
+| Variable | Value | Meaning |
+|---|---|---|
+| `FIX_TRANSCODING_PLAYBACK` | `auto` (default) | Use the AMD driver of this image |
+| | `off` | Leave the driver to Plex. HDR films then run on the CPU too, unless you set `CONVERT_HDR_USING` |
+| `CONVERT_HDR_USING` | `gpu` (default) | The GPU scales the picture and converts the colors |
+| | `gpu-with-plex-colors` | The GPU scales, Plex converts the colors on the CPU |
+| | `plex` | Plex does both on the CPU |
+
+If your player can show HDR, turn on HEVC encoding in the transcoder settings of Plex. HDR then stays in the stream, and no conversion is needed.
+
+### Logs and debugging
+
+The examples use the container name `plex`.
+
+**1. Result of the check.** It is in the container log:
+
+```sh
+docker logs plex 2>&1 | grep '\[plex-amd\]'
+```
+
+| Message | Meaning |
+|---|---|
+| `the GPU scales and converts the colors` | Everything works |
+| `color check failed, the GPU scales, ...` | The card gave wrong colors or an error. Plex converts the colors on the CPU. If the transcoder reported an error, the next lines show it |
+| `The wrapper of the image is gone, ...` | Plex was updated inside the container. Set `VERSION=docker` and create the container again |
+| No line at all | The container sees no AMD card. Check the `devices` entry `/dev/dri` |
+
+**2. Repeat the check** without a restart. A changed variable needs a new container:
+
+```sh
+docker exec plex /etc/s6-overlay/s6-rc.d/init-plex-amd/run
+```
+
+**3. Who converts the colors right now?** Run this while an HDR film plays:
+
+```sh
+docker exec plex sh -c 'tr "\0" "\n" < /proc/$(pgrep -x "Plex Transcoder" | head -n 1)/cmdline | grep -oE "overlay_vaapi|tonemap" | sort -u'
+```
+
+`overlay_vaapi` means the GPU, `tonemap` means the CPU. No output means that no colors are converted.
+
+**4. Something is wrong?** Set `CONVERT_HDR_USING=gpu-with-plex-colors` first. If playback still fails, set `FIX_TRANSCODING_PLAYBACK=off` and `CONVERT_HDR_USING=plex`. Then Plex does everything itself. For a bug report, add the lines from step 1, the name of your card, and errors of the card from `dmesg | grep amdgpu` on the host.
+
 ### Full example
 ```yml
 version: "3.7"
