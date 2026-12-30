@@ -66,6 +66,14 @@ RUN apk add  xf86-video-amdgpu linux-firmware-amdgpu --no-cache --update-cache \
  && cp -a /lib/ld-musl-x86_64.so.1 "$OUTPUT/usr/lib" \
  && cp -a /usr/share/libdrm/* "$OUTPUT/usr/share/libdrm"
 
+# Collect every library the VA driver links against. A fixed list misses new
+# Mesa dependencies such as libSPIRV-Tools.so, and the driver then fails to load.
+RUN mkdir -p "$OUTPUT/driver-deps" \
+ && ldd /usr/lib/dri/radeonsi_drv_video.so \
+  | awk '$3 ~ "^/usr/lib/" { print $3 }' | sort -u > /tmp/driver-deps \
+ && grep -q libdrm_amdgpu /tmp/driver-deps \
+ && xargs -I{} cp -L {} "$OUTPUT/driver-deps/" < /tmp/driver-deps
+
 # ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 from ghcr.io/linuxserver/plex:latest
 ARG OUTPUT
@@ -103,3 +111,30 @@ COPY --from=amd $OUTPUT/usr/lib/libva*.so* /usr/lib/plexmediaserver/lib/
 COPY --from=amd $OUTPUT/usr/lib/libxml2*.so* /usr/lib/plexmediaserver/lib/
 COPY --from=amd $OUTPUT/usr/lib/libz*.so.* /usr/lib/plexmediaserver/lib/
 COPY --from=amd $OUTPUT/usr/lib/libzstd*.so* /usr/lib/plexmediaserver/lib/
+COPY --from=amd $OUTPUT/driver-deps/ /tmp/driver-deps/
+
+# Add the libraries that are still missing. Never replace a library that Plex
+# ships. Then fail the build if the driver or Plex itself could not load.
+RUN set -e; cd /usr/lib/plexmediaserver/lib; \
+ for lib in /tmp/driver-deps/*; do \
+  [ -e "${lib##*/}" ] || cp "$lib" .; \
+ done; \
+ rm -r /tmp/driver-deps; \
+ for file in dri/radeonsi_drv_video.so "../Plex Media Server" "../Plex Media Scanner" "../Plex Transcoder"; do \
+  ./ld-musl-x86_64.so.1 --library-path "$PWD" --list "$file" > /tmp/load.log 2>&1 || true; \
+  if ! grep -q "=>" /tmp/load.log || grep -E "Error|not found" /tmp/load.log; then \
+   echo "$file does not load"; exit 1; \
+  fi; \
+ done; \
+ rm /tmp/load.log
+
+# Plex downloads its own, older AMD driver and prefers it. The wrapper selects
+# the driver of this image for VAAPI transcodes on AMD; the test checks that
+# choice with a fake transcoder and fails the build if it is wrong.
+COPY plex-transcoder-wrapper.sh /tmp/plex-transcoder-wrapper.sh
+COPY tests/wrapper-test.sh /tmp/wrapper-test.sh
+RUN sh /tmp/wrapper-test.sh /tmp/plex-transcoder-wrapper.sh \
+ && cd /usr/lib/plexmediaserver \
+ && mv "Plex Transcoder" "Plex Transcoder.orig" \
+ && install -m 755 /tmp/plex-transcoder-wrapper.sh "Plex Transcoder" \
+ && rm /tmp/plex-transcoder-wrapper.sh /tmp/wrapper-test.sh
