@@ -129,9 +129,12 @@ RUN set -e; cd /usr/lib/plexmediaserver/lib; \
  rm /tmp/load.log
 
 # Plex downloads its own, older AMD driver and prefers it. The wrapper selects
-# the driver of this image where Plex's driver produces broken output.
+# the driver of this image for VAAPI transcodes on AMD; the test checks that
+# choice with a fake transcoder and fails the build if it is wrong.
 COPY plex-transcoder-wrapper.sh /tmp/plex-transcoder-wrapper.sh
-RUN cd /usr/lib/plexmediaserver \
+COPY tests/wrapper-test.sh /tmp/wrapper-test.sh
+RUN sh /tmp/wrapper-test.sh /tmp/plex-transcoder-wrapper.sh \
+ && cd /usr/lib/plexmediaserver \
  && mv "Plex Transcoder" "Plex Transcoder.orig" \
  && install -m 755 /tmp/plex-transcoder-wrapper.sh "Plex Transcoder" \
- && rm /tmp/plex-transcoder-wrapper.sh
+ && rm /tmp/plex-transcoder-wrapper.sh /tmp/wrapper-test.sh

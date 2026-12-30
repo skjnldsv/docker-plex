@@ -1,12 +1,12 @@
 #!/bin/sh
-# Runs in place of "Plex Transcoder". It changes hardware encodes into segments
-# (MP4, Matroska or MPEG-TS) on AMD and passes everything else through unchanged:
+# Runs in place of "Plex Transcoder". It changes VAAPI transcodes on AMD and
+# passes everything else through unchanged:
 #  1. Driver: Plex ships Mesa 23.0.2. Its H.264 encoder writes no global header,
-#     so the MP4 segments are unplayable, and its HEVC encoder crashes on exit.
-#     On Vega (Ryzen 5000 "Cezanne" iGPU) the transcoder segfaults right away
-#     with it when the Android app asks for Matroska segments.
-#     Use the Mesa driver of the image instead, if it works on this host. Recent
-#     Mesa versions need kernel 6.11.2 or later.
+#     so MP4 segments are unplayable, its HEVC encoder crashes on exit, and on
+#     Vega (Ryzen 5000 "Cezanne" iGPU) the transcoder segfaults right away.
+#     Use the Mesa driver of the image for every VAAPI transcode instead, if it
+#     opens on this host; otherwise keep Plex's. Recent Mesa versions need
+#     kernel 6.11.2 or later.
 #  2. HDR to H.264: Plex scales the full picture on the CPU before it converts the
 #     colors. Let the GPU scale first. Same colors, more than twice as fast.
 # Shell builtins only: Plex sets LD_LIBRARY_PATH to musl libraries that break
@@ -14,10 +14,9 @@
 REAL="/usr/lib/plexmediaserver/Plex Transcoder.orig"
 DRI=/usr/lib/plexmediaserver/lib/dri
 
-encoder=0; segments=0; hwdecode=0; hwoutput=0; hdr=0; vendor=; device=; input=; prev=
+hwdecode=0; hwoutput=0; hdr=0; vendor=; device=; input=; prev=
 for a in "$@"; do
   case "$a" in
-    h264_vaapi|hevc_vaapi) encoder=1 ;;
     -hwaccel_output_format*) hwoutput=1 ;;
     vaapi=*:/dev/dri/renderD*)
       # 0x1002 is AMD. Other GPUs keep the driver that Plex selected.
@@ -27,14 +26,13 @@ for a in "$@"; do
     "[0:0]scale=w="*":force_divisible_by=4[0];[0]format=p010,tonemap="*) hdr=1 ;;
   esac
   case "$prev=$a" in
-    -segment_format=mp4|-segment_format=matroska|-segment_format=mpegts) segments=1 ;;
     -hwaccel:0=vaapi) hwdecode=1 ;;
   esac
   [ "$prev" = -i ] && [ -z "$input" ] && input=$a
   prev=$a
 done
 
-if [ $encoder = 1 ] && [ $segments = 1 ] && [ "$vendor" = 0x1002 ] && [ -r "$DRI/radeonsi_drv_video.so" ]; then
+if [ -n "$device" ] && [ "$vendor" = 0x1002 ] && [ -r "$DRI/radeonsi_drv_video.so" ]; then
   rewrite=0
   if [ $hdr = 1 ] && [ $hwdecode = 1 ] && [ $hwoutput = 0 ]; then
     # Only local files: the check below opens the input a second time.
