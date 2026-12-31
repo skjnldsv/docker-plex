@@ -129,15 +129,24 @@ RUN set -e; cd /usr/lib/plexmediaserver/lib; \
  rm /tmp/load.log
 
 # Plex downloads its own, older AMD driver and prefers it. The wrapper selects
-# the driver of this image for VAAPI transcodes on AMD; the test checks that
-# choice with a fake transcoder and fails the build if it is wrong.
-COPY plex-transcoder-wrapper.sh /tmp/plex-transcoder-wrapper.sh
-COPY tests/wrapper-test.sh /tmp/wrapper-test.sh
-RUN sh /tmp/wrapper-test.sh /tmp/plex-transcoder-wrapper.sh \
+# the driver of this image for VAAPI transcodes on AMD, and lets the GPU convert HDR
+# films. plex-amd-check.sh runs before Plex and checks the colors on the real card.
+# The tests check both with a fake transcoder and fail the build if a choice is wrong.
+COPY plex-transcoder-wrapper.sh plex-amd-check.sh hdr-curves.txt tests/ /tmp/plex-amd/
+COPY s6/init-plex-amd/ /etc/s6-overlay/s6-rc.d/init-plex-amd/
+RUN cd /tmp/plex-amd \
+ && sh wrapper-test.sh plex-transcoder-wrapper.sh \
+ && bash check-test.sh plex-amd-check.sh hdr-curves.txt \
+ && install -m 755 -D plex-amd-check.sh /etc/s6-overlay/s6-rc.d/init-plex-amd/run \
+ && install -m 644 -D hdr-curves.txt /usr/share/plex-amd/hdr-curves.txt \
+ && cd /etc/s6-overlay/s6-rc.d \
+ && mkdir -p init-plex-amd/dependencies.d \
+ && touch init-plex-amd/dependencies.d/init-plex-update \
+  init-config-end/dependencies.d/init-plex-amd user/contents.d/init-plex-amd \
  && cd /usr/lib/plexmediaserver \
  && mv "Plex Transcoder" "Plex Transcoder.orig" \
- && install -m 755 /tmp/plex-transcoder-wrapper.sh "Plex Transcoder" \
- && rm /tmp/plex-transcoder-wrapper.sh /tmp/wrapper-test.sh
+ && install -m 755 /tmp/plex-amd/plex-transcoder-wrapper.sh "Plex Transcoder" \
+ && rm -r /tmp/plex-amd
 
 # Optional WireGuard VPN support
 RUN apt-get update \
