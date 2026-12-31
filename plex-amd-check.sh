@@ -15,6 +15,7 @@
 #                                  colors on the CPU
 #                            plex  Plex does both on the CPU
 PLEX=/usr/lib/plexmediaserver
+WRAPPER="$PLEX/Plex Transcoder"
 REAL="$PLEX/Plex Transcoder.orig"
 CURVES=/usr/share/plex-amd/hdr-curves.txt
 STATE=/run/plex-amd
@@ -38,7 +39,9 @@ choose CONVERT_HDR_USING gpu gpu-with-plex-colors plex; convert=$chosen
 [ $fix = off ] && [ -z "${CONVERT_HDR_USING//[[:space:]]}" ] && convert=plex
 
 rm -rf "$STATE"
-if [ ! -e "$REAL" ]; then
+# An update of Plex replaces the wrapper with its own program, but leaves the .orig file.
+IFS= read -r -n 2 start 2>/dev/null < "$WRAPPER"
+if [ "$start" != "#!" ] || [ ! -e "$REAL" ]; then
   say "The wrapper of the image is gone, probably after an update of Plex inside the container. Set VERSION=docker."
   exit 0
 fi
@@ -113,6 +116,12 @@ colors_work() { # <render node>. Exit code 124: the time is over.
   done
 }
 
+result() { # The file for the wrapper. Stop at the first line that cannot be written.
+  echo "$fix $colors" || return
+  [ $colors = gpu ] || return 0
+  while read -r limit _ filter; do echo "$limit $filter" || return; done < "$CURVES"
+}
+
 for node in "$NODES"/renderD*; do
   name=${node##*/}
   [ "$(cat "$DRM/$name/device/vendor" 2>/dev/null)" = 0x1002 ] || continue
@@ -120,16 +129,16 @@ for node in "$NODES"/renderD*; do
   if [ "$convert" = plex ]; then
     colors=off; note="Plex converts HDR films on the CPU"
   elif [ "$convert" = gpu ]; then
-    colors_work "$node"; result=$?
-    if [ $result = 0 ]; then
+    colors_work "$node"; code=$?
+    if [ $code = 0 ]; then
       colors=gpu; note="the GPU scales and converts the colors"
     else
-      [ $result = 124 ] && note="color check timed out, $note" || note="color check failed, $note"
+      [ $code = 124 ] && note="color check timed out, $note" || note="color check failed, $note"
       # An error message can contain all filters, so cut long lines.
       [ -s "$WORK/log" ] && cut -c 1-200 "$WORK/log" | sed 's/^/[plex-amd]   /;5q'
     fi
   fi
-  { echo "$fix $colors"; while [ $colors = gpu ] && read -r limit _ filter; do echo "$limit $filter"; done < "$CURVES"; } > "$STATE/new" \
+  result 2>/dev/null > "$STATE/new" \
     && chmod 644 "$STATE/new" && mv "$STATE/new" "$STATE/$name" || { rm -f "$STATE/new"; note="cannot write the result, using the defaults"; }
   say "$name: driver of the image: $fix. HDR: $note."
 done
