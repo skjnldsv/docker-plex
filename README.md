@@ -43,7 +43,8 @@ docker logs plex 2>&1 | grep '\[plex-amd\]'
 | Message | Meaning |
 |---|---|
 | `the GPU scales and converts the colors` | Everything works |
-| `color check failed, the GPU scales, ...` | The card gave wrong colors or an error. Plex converts the colors on the CPU. If the transcoder reported an error, the next lines show it |
+| `color check failed, the GPU scales, ...` | The card gave wrong colors or an error. Plex converts the colors on the CPU. The lines before this one show the wrong color or the error |
+| `color check timed out, the GPU scales, ...` | The card gave no result within 12 seconds (30 seconds for all cards together). Plex converts the colors on the CPU. Look for errors of the card with `dmesg \| grep amdgpu` on the host |
 | `The wrapper of the image is gone, ...` | Plex was updated inside the container. Set `VERSION=docker` and create the container again |
 | No line at all | The container sees no AMD card. Check the `devices` entry `/dev/dri` |
 
@@ -62,6 +63,8 @@ docker exec plex sh -c 'tr "\0" "\n" < /proc/$(pgrep -x "Plex Transcoder" | head
 `overlay_vaapi` means the GPU, `tonemap` means the CPU. No output means that no colors are converted.
 
 **4. Something is wrong?** Set `CONVERT_HDR_USING=gpu-with-plex-colors` first. If playback still fails, set `FIX_TRANSCODING_PLAYBACK=off` and `CONVERT_HDR_USING=plex`. Then Plex does everything itself. For a bug report, add the lines from step 1, the name of your card, and errors of the card from `dmesg | grep amdgpu` on the host.
+
+**5. For developers:** `tools/hdr-curves.py` explains the filters in `hdr-curves.txt`. If a new Mesa version changes the colors, it can rebuild them.
 
 ### Full example
 ```yml

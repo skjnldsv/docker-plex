@@ -51,7 +51,7 @@ uptime() { read -r now _ < /proc/uptime; now=${now%.*}; }
 uptime; deadline=$((now + 30))  # for all cards together
 
 # Run the transcoder with a time limit. A process that hangs inside the kernel does not
-# even react to SIGKILL, so never wait for it to end.
+# even react to SIGKILL, so never wait for it to end. Exit code 124: the time is over.
 transcoder() {
   local pid end
   uptime; end=$((now + 12)); [ $end -gt $deadline ] && end=$deadline
@@ -63,7 +63,7 @@ transcoder() {
     if [ "$now" -ge "$end" ]; then
       kill -KILL $pid 2>/dev/null
       disown $pid
-      return 1
+      return 124
     fi
     sleep 0.1
   done
@@ -80,19 +80,21 @@ transcoder() {
 # Send four test colors through all filters in one run, and compare the result with the
 # values in the file. A new Mesa version or another card can give other colors. Then the
 # CPU does the work, as before.
-colors_work() { # <render node>
-  local limit want filter k=0 split="" body="" outs="" row x n diff luma chroma
-  local -a expected w
+#
+# tools/hdr-curves.py explains the filters. It checks and rebuilds them without a GPU.
+colors_work() { # <render node>. Exit code 124: the time is over.
+  local limit want filter k=0 split="" body="" outs="" row x n diff luma chroma got
+  local -a expected limits w
   while read -r limit want filter; do
     [ "$filter" = cpu ] && continue
-    split+="[i$k]"; outs+="[o$k]"; expected+=("$want")
+    split+="[i$k]"; outs+="[o$k]"; expected+=("$want"); limits+=("$limit")
     body+=";[i$k]scale_vaapi=w=512:h=128:${filter//hdr/k$k},hwdownload,format=nv12[o$k]"
     k=$((k + 1))
   done < "$CURVES"
   [ $k -ge 2 ] || return 1
   transcoder -init_hw_device "vaapi=v:$1" -filter_hw_device v -filter_complex \
     "color=c=0x606060:s=128x128:r=1:d=1[a];color=c=0x909090:s=128x128:r=1:d=1[b];color=c=0xC8C8C8:s=128x128:r=1:d=1[c];color=c=0x508060:s=128x128:r=1:d=1[d];[a][b][c][d]hstack=4,format=p010,setparams=color_primaries=bt2020:color_trc=smpte2084:colorspace=bt2020nc:range=tv,hwupload,split=$k$split$body;${outs}vstack=${k}[out]" \
-    -map "[out]" -frames:v 1 -f rawvideo "$WORK/colors" || return 1
+    -map "[out]" -frames:v 1 -f rawvideo "$WORK/colors" || return
   [ "$(stat -c %s "$WORK/colors")" = $((k * 512 * 128 * 3 / 2)) ] || return 1
   for ((row = 0; row < k; row++)); do
     # One line of pixels through the middle of the four colors.
@@ -101,9 +103,11 @@ colors_work() { # <render node>
     IFS=, read -ra w <<< "${expected[row]}"
     [ ${#w[@]} = 12 ] || return 1
     for ((n = 0; n < 4; n++)); do
-      x=$((n * 128 + 64))
+      x=$((n * 128 + 64)); want=${w[*]:n * 3:3}; got="${luma[x]} ${chroma[x]} ${chroma[x + 1]}"
       for diff in $((luma[x] - w[n * 3])) $((chroma[x] - w[n * 3 + 1])) $((chroma[x + 1] - w[n * 3 + 2])); do
-        [ "${diff#-}" -le 5 ] || return 1
+        [ "${diff#-}" -le 5 ] && continue
+        echo "wrong color for films up to ${limits[row]} nits: expected ${want// /,}, got ${got// /,}" > "$WORK/log"
+        return 1
       done
     done
   done
@@ -116,11 +120,13 @@ for node in "$NODES"/renderD*; do
   if [ "$convert" = plex ]; then
     colors=off; note="Plex converts HDR films on the CPU"
   elif [ "$convert" = gpu ]; then
-    if colors_work "$node"; then
+    colors_work "$node"; result=$?
+    if [ $result = 0 ]; then
       colors=gpu; note="the GPU scales and converts the colors"
     else
-      note="color check failed, $note"
-      [ -s "$WORK/log" ] && sed 's/^/[plex-amd]   /;5q' "$WORK/log"
+      [ $result = 124 ] && note="color check timed out, $note" || note="color check failed, $note"
+      # An error message can contain all filters, so cut long lines.
+      [ -s "$WORK/log" ] && cut -c 1-200 "$WORK/log" | sed 's/^/[plex-amd]   /;5q'
     fi
   fi
   { echo "$fix $colors"; while [ $colors = gpu ] && read -r limit _ filter; do echo "$limit $filter"; done < "$CURVES"; } > "$STATE/new" \

@@ -16,7 +16,7 @@ cat > "$tmp/transcoder" <<FAKE
 #!/bin/bash
 unset LD_LIBRARY_PATH  # the libraries of Plex break cat and cp
 out=\${!#}
-case "\$(cat "$tmp/mode")" in error) echo "no such filter"; exit 1 ;; hang) exec -a "$tmp/hang" sleep 60 ;; esac
+case "\$(cat "$tmp/mode")" in error) echo "no such filter"; printf 'in %05000d\\n' 0; exit 1 ;; hang) exec -a "$tmp/hang" sleep 60 ;; esac
 [ "\$(cat "$tmp/mode")" = wrong ] && cp "$tmp/wrong" "\$out" || cp "$tmp/good" "\$out"
 FAKE
 chmod +x "$tmp/transcoder"
@@ -41,11 +41,21 @@ check() { # NAME MODE EXPECTED [VARIABLE=VALUE...]: EXPECTED is the first line o
   [ -e "$tmp/state/renderD129" ] && got="Intel card checked"
   if [ "$got" = "$want" ]; then echo "ok   $name"; else echo "FAIL $name: want $want, got $got"; cat "$tmp/log"; fail=1; fi
 }
+logged() { # The log of the last check contains this text, so that the reason is clear.
+  grep -qF "[plex-amd] $1" "$tmp/log" || grep -qF ". HDR: $1" "$tmp/log" || { echo "FAIL no message: $1"; cat "$tmp/log"; fail=1; }
+}
 check "colors are right" ok "auto gpu"
 [ "$(tail -n +2 "$tmp/state/renderD128")" = "$(cut -d' ' -f1,3- "$curves")" ] || { echo "FAIL the curves are not complete"; fail=1; }
 check "one color is wrong" wrong "auto scale"
+logged "color check failed, the GPU scales"
+logged "  wrong color for films up to 263 nits: expected 119,129,129, got 128,129,129"
 check "the card refuses the filters" error "auto scale"
+logged "color check failed, the GPU scales"
+logged "  no such filter"
+[ "$(wc -L < "$tmp/log")" -le 250 ] || { echo "FAIL the log contains the whole filter"; fail=1; }
 check "the card hangs: Plex still starts" hang "auto scale"
+logged "color check timed out, the GPU scales"
+! grep -q "color check failed" "$tmp/log" || { echo "FAIL a timeout is logged as wrong colors"; fail=1; }
 check "CONVERT_HDR_USING=gpu-with-plex-colors" ok "auto scale" CONVERT_HDR_USING=gpu-with-plex-colors
 check "CONVERT_HDR_USING=plex" ok "auto off" CONVERT_HDR_USING=plex
 check "FIX_TRANSCODING_PLAYBACK=off: Plex keeps its driver, also for HDR" ok "off off" FIX_TRANSCODING_PLAYBACK=off
