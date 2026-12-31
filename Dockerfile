@@ -138,3 +138,15 @@ RUN sh /tmp/wrapper-test.sh /tmp/plex-transcoder-wrapper.sh \
  && mv "Plex Transcoder" "Plex Transcoder.orig" \
  && install -m 755 /tmp/plex-transcoder-wrapper.sh "Plex Transcoder" \
  && rm /tmp/plex-transcoder-wrapper.sh /tmp/wrapper-test.sh
+
+# Optional WireGuard VPN support
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+    wireguard-tools \
+    iproute2 \
+    iptables \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --chmod=755 vpn-init.sh /usr/local/bin/vpn-init
+
+ENTRYPOINT ["/usr/local/bin/vpn-init"]
